@@ -1,0 +1,40 @@
+# Proof of Dev — Connect Lite doorbell.
+# This workflow only RINGS the platform bell on push/tag events; the
+# platform reads the commit, diff, and check runs back from GitHub
+# itself. Deleting this file delays counting (the platform's
+# reconciliation sweep still evaluates missed events) — it can never
+# forge or erase a count.
+name: proofofdev
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+permissions:
+  contents: read
+jobs:
+  ring:
+    name: proofofdev-ring
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ring the Proof of Dev bell
+        continue-on-error: true
+        env:
+          POD_SECRET: ${{ secrets.PROOFOFDEV_SECRET }}
+        run: |
+          payload=$(jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg ref "$GITHUB_REF" \
+            --arg before "${{ github.event.before }}" \
+            --arg after "$GITHUB_SHA" \
+            --arg runId "$GITHUB_RUN_ID" \
+            --arg runAttempt "$GITHUB_RUN_ATTEMPT" \
+            '{v:1, repo:$repo, ref:$ref, before:$before, after:$after,
+              workflow:{runId:($runId|tonumber), runAttempt:($runAttempt|tonumber), name:"proofofdev"},
+              reportedChecks: [], sentAt: (now | todateiso8601)}')
+          sig=$(printf '%s' "$payload" | openssl dgst -sha256 -hmac "$POD_SECRET" -r | cut -d' ' -f1)
+          auth_header="x-pod-signature: sha256=$sig"
+          curl -sS -X POST https://api.proofofdev.xyz/api/lite/bell \
+            -H "content-type: application/json" \
+            -H "x-pod-connection: ltc_a21e3058919b32e7be92bec3" \
+            -H "$auth_header" \
+            --data-binary "$payload" || true
